@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GPS Test">
+<meta name="theme-color" content="#1f3a2e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<title>Phone GPS and offline test</title>
+<style>
+  :root { --bg:#f4f2ec; --card:#fff; --ink:#1d1d1b; --muted:#5f5e58; --line:#dcd8cc; --ok:#1d6b3a; --bad:#a1281e; --warn:#8a5a00; --accent:#1f3a2e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 16px/1.45 -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--ink);
+         padding: env(safe-area-inset-top) 14px calc(env(safe-area-inset-bottom) + 20px); }
+  h1 { font-size:21px; margin:16px 0 4px; }
+  h2 { font-size:17px; margin:0 0 6px; }
+  p { margin:6px 0; }
+  .muted { color:var(--muted); font-size:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin:12px 0; }
+  button { font:inherit; font-weight:600; border:0; border-radius:10px; padding:12px 14px; margin:6px 6px 0 0;
+           background:var(--accent); color:#fff; min-height:44px; }
+  button.secondary { background:#e7e3d8; color:var(--ink); }
+  button:disabled { opacity:.5; }
+  .row { display:flex; justify-content:space-between; gap:10px; border-top:1px solid var(--line); padding:6px 0; font-size:15px; }
+  .row:first-of-type { border-top:0; }
+  .row span:last-child { text-align:right; font-variant-numeric: tabular-nums; }
+  .ok { color:var(--ok); font-weight:600; } .bad { color:var(--bad); font-weight:600; } .warn { color:var(--warn); font-weight:600; }
+  ol { padding-left:20px; margin:6px 0; } li { margin:4px 0; }
+  .top { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  button.lang { padding:8px 12px; min-height:36px; margin:12px 0 0; }
+  textarea { width:100%; min-height:190px; font: 13px/1.35 ui-monospace, Menlo, monospace; border:1px solid var(--line); border-radius:8px; padding:8px; }
+</style>
+</head>
+<body>
+<div class="top"><h1 data-i18n="title">Phone GPS and offline test</h1><button id="btnLang" class="secondary lang">Français</button></div>
+<p class="muted" data-i18n="intro">Checks whether this iPhone lets a Home Screen web app use GPS and keep saved map data without a signal. Nothing you do here leaves your phone.</p>
+
+<div class="card">
+  <h2 data-i18n="howTitle">How to run the test</h2>
+  <ol>
+    <li data-i18n="s1">While you have signal, open this page in <b>Safari</b>.</li>
+    <li data-i18n="s2">Tap the Share button, then <b>Add to Home Screen</b>.</li>
+    <li data-i18n="s3">Open <b>GPS Test</b> from your Home Screen and tap <b>Save test map data</b>.</li>
+    <li data-i18n="s4">Turn on <b>Airplane Mode</b>. Close the app completely (swipe it away), then open it again from the Home Screen.</li>
+    <li data-i18n="s5">Tap <b>Start GPS</b> and allow location. Go outside if you can and wait until accuracy is under 20 m.</li>
+    <li data-i18n="s6">Lock the screen for about 1 minute, then unlock and come back.</li>
+    <li data-i18n="s7">Tap <b>Test compass</b>, then <b>Copy results</b>, and send them to whoever shared this page with you.</li>
+  </ol>
+  <p class="muted" data-i18n="later">In a few days, open it again from the Home Screen (signal or not) to see whether the saved data survived.</p>
+</div>
+
+<div class="card">
+  <h2 data-i18n="h1">1. This phone</h2>
+  <div id="env"></div>
+</div>
+
+<div class="card">
+  <h2 data-i18n="h2">2. Works without signal?</h2>
+  <div id="offline"></div>
+  <button id="btnSave" data-i18n="bSave">Save test map data (100 MB)</button>
+  <button id="btnCheck" class="secondary" data-i18n="bCheck">Check saved data</button>
+  <div id="store"></div>
+</div>
+
+<div class="card">
+  <h2>3. GPS</h2>
+  <button id="btnGps" data-i18n="bGps">Start GPS</button>
+  <button id="btnStop" class="secondary" disabled data-i18n="bStop">Stop</button>
+  <div id="gps"></div>
+</div>
+
+<div class="card">
+  <h2 data-i18n="h4">4. Compass</h2>
+  <button id="btnCompass" data-i18n="bCompass">Test compass</button>
+  <div id="compass"></div>
+</div>
+
+<div class="card">
+  <h2 data-i18n="hRes">Results to send</h2>
+  <textarea id="report" readonly></textarea>
+  <button id="btnCopy" data-i18n="bCopy">Copy results</button> <span id="copied" class="muted"></span>
+</div>
+
+<script>
+"use strict";
+const R = {};                       // everything that goes into the report (kept in English for the developer)
+const $ = id => document.getElementById(id);
+const VERSION = "gps-test 2";
+const CACHE_DATA = "test-map-data";
+const MB = 1024 * 1024;
+
+// ---------- language ----------
+const TXT = {
+  en: {
+    title: "Phone GPS and offline test",
+    intro: "Checks whether this iPhone lets a Home Screen web app use GPS and keep saved map data without a signal. Nothing you do here leaves your phone.",
+    howTitle: "How to run the test",
+    s1: "While you have signal, open this page in <b>Safari</b>.",
+    s2: "Tap the Share button, then <b>Add to Home Screen</b>.",
+    s3: "Open <b>GPS Test</b> from your Home Screen and tap <b>Save test map data</b>.",
+    s4: "Turn on <b>Airplane Mode</b>. Close the app completely (swipe it away), then open it again from the Home Screen.",
+    s5: "Tap <b>Start GPS</b> and allow location. Go outside if you can and wait until accuracy is under 20 m.",
+    s6: "Lock the screen for about 1 minute, then unlock and come back.",
+    s7: "Tap <b>Test compass</b>, then <b>Copy results</b>, and send them to whoever shared this page with you.",
+    later: "In a few days, open it again from the Home Screen (signal or not) to see whether the saved data survived.",
+    h1: "1. This phone", h2: "2. Works without signal?", h4: "4. Compass", hRes: "Results to send",
+    bSave: "Save test map data (100 MB)", bCheck: "Check saved data", bGps: "Start GPS", bStop: "Stop",
+    bCompass: "Test compass", bCopy: "Copy results", other: "Français",
+    openedAs: "Opened as", homeApp: "Home Screen app", safariTab: "Safari tab",
+    signal: "Signal", yes: "yes", no: "no", noSignal: "no (airplane mode or no signal)",
+    secure: "Secure page", insecure: "no (GPS will be refused)",
+    offlineSaved: "Page saved for offline use", notSupported: "not supported", notYet: "not yet (reload once with signal)", error: "error",
+    protected: "Saved data protected from clean-up", space: "Space this app may use", allowed: "GB allowed", used: "MB used",
+    saving: "Saving", of: "of", savedData: "Saved test data", noneYet: "none yet", savedAgo: "Saved", ago: "ago",
+    markers: "Save markers", kept: "kept", lost: "LOST", settingsStore: "settings store", database: "database", damaged: "damaged",
+    found: "Position found", updates: "updates", firstAfter: "First position after", accNow: "Accuracy now", accBest: "Best accuracy",
+    latlon: "Latitude, longitude", altitude: "Altitude", notGiven: "not given", speedHeading: "Speed, heading",
+    gap: "Longest gap between updates", waiting: "waiting for a position…", locked: "While screen was locked", lockedIn: "s locked",
+    result: "Result", noGps: "this browser has no GPS access",
+    refused: "REFUSED (permission denied)", noPos: "no position available", timedOut: "timed out",
+    compass: "Compass", facing: "Facing", compassAcc: "Compass accuracy", noReading: "no reading",
+    copied: "Copied.", copiedManual: "Copied (or select the text and copy it).",
+    min: "min", h: "h", days: "days", mb: "MB",
+  },
+  fr: {
+    title: "Test GPS et hors ligne du téléphone",
+    intro: "Vérifie si cet iPhone permet à une application web de l’écran d’accueil d’utiliser le GPS et de garder des cartes enregistrées sans réseau. Rien de ce que vous faites ici ne quitte votre téléphone.",
+    howTitle: "Comment faire le test",
+    s1: "Pendant que vous avez du réseau, ouvrez cette page dans <b>Safari</b>.",
+    s2: "Touchez le bouton Partager, puis <b>Sur l’écran d’accueil</b>.",
+    s3: "Ouvrez <b>GPS Test</b> depuis l’écran d’accueil et touchez <b>Enregistrer des données de carte</b>.",
+    s4: "Activez le <b>mode Avion</b>. Fermez complètement l’application (balayez-la vers le haut), puis rouvrez-la depuis l’écran d’accueil.",
+    s5: "Touchez <b>Démarrer le GPS</b> et autorisez la localisation. Sortez si possible et attendez que la précision soit sous 20 m.",
+    s6: "Verrouillez l’écran environ 1 minute, puis déverrouillez et revenez.",
+    s7: "Touchez <b>Tester la boussole</b>, puis <b>Copier les résultats</b>, et envoyez-les à la personne qui vous a partagé cette page.",
+    later: "Dans quelques jours, rouvrez-la depuis l’écran d’accueil (avec ou sans réseau) pour voir si les données enregistrées sont toujours là.",
+    h1: "1. Ce téléphone", h2: "2. Fonctionne sans réseau?", h4: "4. Boussole", hRes: "Résultats à envoyer",
+    bSave: "Enregistrer des données de carte (100 Mo)", bCheck: "Vérifier les données", bGps: "Démarrer le GPS", bStop: "Arrêter",
+    bCompass: "Tester la boussole", bCopy: "Copier les résultats", other: "English",
+    openedAs: "Ouverte comme", homeApp: "app de l’écran d’accueil", safariTab: "onglet Safari",
+    signal: "Réseau", yes: "oui", no: "non", noSignal: "non (mode Avion ou aucun réseau)",
+    secure: "Page sécurisée", insecure: "non (le GPS sera refusé)",
+    offlineSaved: "Page enregistrée pour usage hors ligne", notSupported: "non pris en charge", notYet: "pas encore (rechargez une fois avec du réseau)", error: "erreur",
+    protected: "Données protégées contre le nettoyage", space: "Espace permis pour cette app", allowed: "Go permis", used: "Mo utilisés",
+    saving: "Enregistrement", of: "sur", savedData: "Données de test enregistrées", noneYet: "aucune", savedAgo: "Enregistrées il y a", ago: "",
+    markers: "Repères d’enregistrement", kept: "conservé", lost: "PERDU", settingsStore: "réglages", database: "base de données", damaged: "endommagées",
+    found: "Position trouvée", updates: "mises à jour", firstAfter: "Première position après", accNow: "Précision actuelle", accBest: "Meilleure précision",
+    latlon: "Latitude, longitude", altitude: "Altitude", notGiven: "non fournie", speedHeading: "Vitesse, direction",
+    gap: "Plus long délai entre mises à jour", waiting: "recherche de la position…", locked: "Pendant l’écran verrouillé", lockedIn: "s verrouillé",
+    result: "Résultat", noGps: "ce navigateur n’a pas accès au GPS",
+    refused: "REFUSÉ (permission refusée)", noPos: "aucune position disponible", timedOut: "délai dépassé",
+    compass: "Boussole", facing: "Direction", compassAcc: "Précision de la boussole", noReading: "aucune lecture",
+    copied: "Copié.", copiedManual: "Copié (sinon, sélectionnez le texte et copiez-le).",
+    min: "min", h: "h", days: "jours", mb: "Mo",
+  },
+};
+let lang = localStorage.getItem("lang") || ((navigator.language || "en").toLowerCase().startsWith("fr") ? "fr" : "en");
+const T = k => TXT[lang][k] != null ? TXT[lang][k] : TXT.en[k];
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = T("title");
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.innerHTML = T(el.dataset.i18n); });
+  $("btnLang").textContent = T("other");
+  env(); offlineShow(); storeShow(); gpsShow(); compassShow();
+}
+
+// ---------- helpers ----------
+function rows(el, list) {
+  el.innerHTML = list.map(([k, v, cls]) =>
+    `<div class="row"><span>${k}</span><span class="${cls || ""}">${v}</span></div>`).join("");
+}
+function fmtAge(ms) {
+  const m = ms / 60000;
+  if (m < 60) return Math.round(m) + " " + T("min");
+  if (m < 48 * 60) return (m / 60).toFixed(1) + " " + T("h");
+  return (m / 1440).toFixed(1) + " " + T("days");
+}
+function fmtAgeEn(ms) {
+  const m = ms / 60000;
+  if (m < 60) return Math.round(m) + " min";
+  if (m < 48 * 60) return (m / 60).toFixed(1) + " h";
+  return (m / 1440).toFixed(1) + " days";
+}
+function report() {
+  const lines = [VERSION, "time: " + new Date().toISOString(), "language: " + lang];
+  for (const [k, v] of Object.entries(R)) lines.push(k + ": " + v);
+  $("report").value = lines.join("\n");
+}
+
+// ---------- 1. environment ----------
+function env() {
+  const standalone = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+  R.mode = standalone ? "Home Screen app" : "Safari tab";
+  R.online = navigator.onLine ? "yes" : "no (airplane mode or no signal)";
+  R.device = navigator.userAgent;
+  rows($("env"), [
+    [T("openedAs"), standalone ? T("homeApp") : T("safariTab"), standalone ? "ok" : "warn"],
+    [T("signal"), navigator.onLine ? T("yes") : T("noSignal"), ""],
+    [T("secure"), window.isSecureContext ? T("yes") : T("insecure"), window.isSecureContext ? "ok" : "bad"],
+  ]);
+  report();
+}
+addEventListener("online", env); addEventListener("offline", env);
+
+// ---------- 2. offline + storage ----------
+const S = { sw: null, persisted: null, quota: null, store: null };
+function offlineShow() {
+  const list = [];
+  if (S.sw) list.push([T("offlineSaved"), S.sw === "yes" ? T("yes") : S.sw === "unsupported" ? T("notSupported") : S.sw === "notyet" ? T("notYet") : T("error") + ": " + S.sw, S.sw === "yes" ? "ok" : S.sw === "notyet" ? "warn" : "bad"]);
+  if (S.persisted != null) list.push([T("protected"), S.persisted ? T("yes") : T("no"), S.persisted ? "ok" : "warn"]);
+  if (S.quota) list.push([T("space"), (S.quota.quota / MB / 1024).toFixed(1) + " " + T("allowed") + ", " + (S.quota.usage / MB).toFixed(0) + " " + T("used"), ""]);
+  rows($("offline"), list);
+}
+async function offline() {
+  if (!("serviceWorker" in navigator)) {
+    S.sw = "unsupported"; R.offline_ready = "no: this browser cannot save the page for offline use";
+  } else {
+    try {
+      await navigator.serviceWorker.register("sw.js");
+      await navigator.serviceWorker.ready;
+      const keys = await caches.keys();
+      const ok = keys.some(k => k.startsWith("gps-test-app"));
+      S.sw = ok ? "yes" : "notyet";
+      R.offline_ready = ok ? "yes" : "not yet (reload once with signal)";
+    } catch (e) { S.sw = e.message; R.offline_ready = "error: " + e.message; }
+  }
+  if (navigator.storage && navigator.storage.persist) {
+    let p = await navigator.storage.persisted();
+    if (!p) { try { p = await navigator.storage.persist(); } catch (e) {} }
+    S.persisted = p;
+    R.storage_protected = p ? "yes" : "no (the phone may delete saved data when space runs low)";
+  }
+  if (navigator.storage && navigator.storage.estimate) {
+    S.quota = await navigator.storage.estimate();
+    R.storage_allowed = (S.quota.quota / MB / 1024).toFixed(1) + " GB allowed, " + (S.quota.usage / MB).toFixed(0) + " MB used";
+  }
+  offlineShow(); report();
+}
+
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("gps-test", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function idbSet(k, v) {
+  const db = await idb();
+  return new Promise((res, rej) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); });
+}
+async function idbGet(k) {
+  const db = await idb();
+  return new Promise((res, rej) => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+}
+
+async function saveData() {
+  $("btnSave").disabled = true;
+  try {
+    const c = await caches.open(CACHE_DATA);
+    const chunk = new Uint8Array(MB);
+    for (let i = 0; i < chunk.length; i += 4096) chunk[i] = i % 251;   // not all zeros
+    const t0 = performance.now();
+    for (let i = 0; i < 100; i++) {
+      await c.put(new Request("/test-tile/" + i), new Response(chunk.slice(), { headers: { "content-type": "application/octet-stream" } }));
+      if (i % 10 === 9) rows($("store"), [[T("saving"), (i + 1) + " " + T("of") + " 100 " + T("mb"), ""]]);
+    }
+    const now = Date.now();
+    localStorage.setItem("savedAt", String(now));
+    await idbSet("savedAt", now);
+    R.save_100mb = "ok in " + ((performance.now() - t0) / 1000).toFixed(1) + " s";
+  } catch (e) {
+    R.save_100mb = "FAILED: " + e.message;
+  }
+  $("btnSave").disabled = false;
+  await checkData();
+  offline();
+}
+
+function storeShow() {
+  const s = S.store; if (!s) return;
+  const list = [];
+  if (!s.saved && !s.n) list.push([T("savedData"), T("noneYet"), ""]);
+  else {
+    list.push([T("savedData"), s.n + " " + T("of") + " 100 " + T("mb") + (s.intact ? "" : " (" + T("damaged") + ")"), s.n === 100 && s.intact ? "ok" : "bad"]);
+    if (s.saved) list.push([T("savedAgo"), fmtAge(Date.now() - s.saved) + (T("ago") ? " " + T("ago") : ""), ""]);
+    list.push([T("markers"), T("settingsStore") + " " + (s.ls ? T("kept") : T("lost")) + ", " + T("database") + " " + (s.db ? T("kept") : T("lost")), s.ls && s.db ? "ok" : "bad"]);
+  }
+  rows($("store"), list);
+}
+async function checkData() {
+  const ls = Number(localStorage.getItem("savedAt") || 0);
+  let db = 0; try { db = Number(await idbGet("savedAt") || 0); } catch (e) {}
+  let n = 0, intact = true;
+  try {
+    const c = await caches.open(CACHE_DATA);
+    for (let i = 0; i < 100; i++) {
+      const r = await c.match("/test-tile/" + i);
+      if (!r) continue;
+      const b = new Uint8Array(await r.arrayBuffer());
+      if (b.length !== MB || b[4096] !== 4096 % 251) intact = false;
+      n++;
+    }
+  } catch (e) {}
+  const saved = Math.max(ls, db);
+  S.store = { ls, db, n, intact, saved };
+  if (!saved && !n) R.saved_data = "none saved yet";
+  else {
+    R.saved_data = n + " of 100 MB present" + (intact ? "" : " (damaged)") + ", saved " + (saved ? fmtAgeEn(Date.now() - saved) + " ago" : "at unknown time");
+    R.saved_marker = "settings store " + (ls ? "kept" : "LOST") + ", database " + (db ? "kept" : "LOST");
+  }
+  storeShow(); report();
+}
+
+// ---------- 3. GPS ----------
+let watchId = null, g = null;
+function gpsShow() {
+  if (!g) return;
+  const list = [];
+  if (g.errCode != null) list.push([T("result"), g.errText(), "bad"]);
+  if (g.fixes) {
+    const p = g.last.coords;
+    const acc = Math.round(p.accuracy);
+    list.push([T("found"), g.fixes + " " + T("updates"), "ok"]);
+    list.push([T("firstAfter"), (g.first / 1000).toFixed(1) + " s", ""]);
+    list.push([T("accNow"), acc + " m", acc <= 20 ? "ok" : acc <= 100 ? "warn" : "bad"]);
+    list.push([T("accBest"), Math.round(g.best) + " m", ""]);
+    list.push([T("latlon"), p.latitude.toFixed(5) + ", " + p.longitude.toFixed(5), ""]);
+    list.push([T("altitude"), p.altitude == null ? T("notGiven") : Math.round(p.altitude) + " m (±" + Math.round(p.altitudeAccuracy || 0) + ")", ""]);
+    list.push([T("speedHeading"), (p.speed == null ? "–" : (p.speed * 3.6).toFixed(1) + " km/h") + ", " + (p.heading == null || isNaN(p.heading) ? "–" : Math.round(p.heading) + "°"), ""]);
+    list.push([T("gap"), (g.maxGap / 1000).toFixed(0) + " s", ""]);
+  } else if (g.errCode == null) {
+    list.push(["GPS", T("waiting") + " (" + ((performance.now() - g.t0) / 1000).toFixed(0) + " s)", "warn"]);
+  }
+  if (g.hidden.length) {
+    const h = g.hidden.map(x => x.fixesWhileHidden + " " + T("updates") + " / " + (x.ms / 1000).toFixed(0) + " " + T("lockedIn"));
+    list.push([T("locked"), h.join("; "), g.hidden.some(x => x.fixesWhileHidden > 0) ? "ok" : "warn"]);
+  }
+  rows($("gps"), list);
+  // report: the exact position is deliberately left out
+  R.gps = g.errCode != null ? g.errEn : g.fixes ? (g.fixes + " updates, first after " + (g.first / 1000).toFixed(1) + " s, best accuracy " + Math.round(g.best) + " m, longest gap " + (g.maxGap / 1000).toFixed(0) + " s") : "waiting";
+  if (g.fixes) R.gps_altitude = g.last.coords.altitude == null ? "not given" : "given";
+  if (g.hidden.length) R.gps_while_locked = g.hidden.map(x => x.fixesWhileHidden + " updates in " + (x.ms / 1000).toFixed(0) + " s").join("; ");
+  R.gps_signal_at_test = navigator.onLine ? "had signal" : "no signal";
+  report();
+}
+function startGps() {
+  if (!("geolocation" in navigator)) {
+    g = { hidden: [], errCode: 0, errEn: "this browser has no GPS access", errText: () => T("noGps") }; gpsShow(); return;
+  }
+  g = { t0: performance.now(), fixes: 0, best: Infinity, maxGap: 0, lastT: null, hidden: [], hideStart: null, hideFixes: 0, errCode: null };
+  $("btnGps").disabled = true; $("btnStop").disabled = false;
+  watchId = navigator.geolocation.watchPosition(p => {
+    const now = performance.now();
+    if (!g.fixes) g.first = now - g.t0;
+    if (g.lastT != null) g.maxGap = Math.max(g.maxGap, now - g.lastT);
+    g.lastT = now; g.fixes++; g.last = p; g.best = Math.min(g.best, p.coords.accuracy);
+    if (document.hidden) g.hideFixes++;
+    g.errCode = null;
+    gpsShow();
+  }, e => {
+    const key = { 1: "refused", 2: "noPos", 3: "timedOut" }[e.code] || "error";
+    g.errCode = e.code;
+    g.errEn = TXT.en[key] + ": " + (e.message || "");
+    g.errText = () => T(key) + ": " + (e.message || "");
+    gpsShow();
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 120000 });
+  g.tick = setInterval(gpsShow, 1000);
+}
+function stopGps() {
+  if (watchId != null) navigator.geolocation.clearWatch(watchId);
+  watchId = null; if (g) clearInterval(g.tick);
+  $("btnGps").disabled = false; $("btnStop").disabled = true;
+}
+document.addEventListener("visibilitychange", () => {
+  if (!g || watchId == null) return;
+  if (document.hidden) { g.hideStart = performance.now(); g.hideFixes = 0; }
+  else if (g.hideStart != null) {
+    g.hidden.push({ ms: performance.now() - g.hideStart, fixesWhileHidden: g.hideFixes });
+    g.hideStart = null; gpsShow();
+  }
+});
+
+// ---------- 4. compass ----------
+const C = { state: null, heading: null, acc: null };
+function compassShow() {
+  const out = $("compass");
+  if (C.state === "ok") rows(out, [[T("facing"), Math.round(C.heading) + "°", "ok"], [T("compassAcc"), C.acc != null ? "±" + Math.round(C.acc) + "°" : T("notGiven"), ""]]);
+  else if (C.state === "refused") rows(out, [[T("compass"), T("refused"), "bad"]]);
+  else if (C.state === "none") rows(out, [[T("compass"), T("noReading"), "bad"]]);
+  else if (C.state) rows(out, [[T("compass"), T("error") + ": " + C.state, "bad"]]);
+}
+async function compass() {
+  try {
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      const s = await DeviceOrientationEvent.requestPermission();
+      if (s !== "granted") { C.state = "refused"; R.compass = "REFUSED"; compassShow(); report(); return; }
+    }
+    let got = false;
+    addEventListener("deviceorientation", e => {
+      const hd = e.webkitCompassHeading != null ? e.webkitCompassHeading : (e.absolute && e.alpha != null ? 360 - e.alpha : null);
+      if (hd == null) return;
+      got = true;
+      C.state = "ok"; C.heading = hd; C.acc = e.webkitCompassAccuracy;
+      R.compass = "works (accuracy ±" + (C.acc != null ? Math.round(C.acc) : "?") + "°)";
+      compassShow(); report();
+    });
+    setTimeout(() => { if (!got) { C.state = "none"; R.compass = "no reading"; compassShow(); report(); } }, 4000);
+  } catch (e) {
+    C.state = e.message; R.compass = "error: " + e.message; compassShow(); report();
+  }
+}
+
+// ---------- wiring ----------
+$("btnSave").onclick = saveData;
+$("btnCheck").onclick = checkData;
+$("btnGps").onclick = startGps;
+$("btnStop").onclick = stopGps;
+$("btnCompass").onclick = compass;
+$("btnLang").onclick = () => { lang = lang === "fr" ? "en" : "fr"; localStorage.setItem("lang", lang); applyLang(); report(); };
+$("btnCopy").onclick = async () => {
+  report();
+  try { await navigator.clipboard.writeText($("report").value); $("copied").textContent = T("copied"); }
+  catch (e) { $("report").select(); document.execCommand("copy"); $("copied").textContent = T("copiedManual"); }
+};
+applyLang();
+offline().then(checkData);
+</script>
+</body>
+</html>
